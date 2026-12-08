@@ -292,9 +292,10 @@ STORAGES = {
 STATICFILES_STORAGE = STORAGES["staticfiles"]["BACKEND"]
 
 if USE_CLOUDINARY:
-    # Cloudinary configuration
+    # Cloudinary configuration (append after django.contrib.staticfiles so Django's
+    # built-in collectstatic runs instead of cloudinary_storage's skip-copy override)
     if 'cloudinary_storage' not in INSTALLED_APPS:
-        INSTALLED_APPS = ['cloudinary_storage'] + INSTALLED_APPS
+        INSTALLED_APPS.append('cloudinary_storage')
     if 'cloudinary' not in INSTALLED_APPS:
         INSTALLED_APPS.append('cloudinary')
 
