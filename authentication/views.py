@@ -7,7 +7,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth import authenticate
 from django.db import transaction, models
-from django.db.models import Q, Count, Max, OuterRef, Subquery, Prefetch, Sum
+from django.db.models import Q, Count, Max, OuterRef, Subquery, Prefetch, Sum, Value
 from django.db.models.functions import Cast, Coalesce
 from rest_framework import status, permissions, viewsets
 from rest_framework.decorators import api_view, permission_classes, action

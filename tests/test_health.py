@@ -25,4 +25,6 @@ class HealthCheckTestCase(TestCase):
         data = response.json()
         self.assertEqual(data.get('status'), 'degraded')
         self.assertEqual(data.get('database'), 'disconnected')
+        self.assertNotIn('diagnostics', data)
+        self.assertNotIn('db_env_keys', data)
 

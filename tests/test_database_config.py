@@ -68,6 +68,24 @@ class DatabaseConfigTestCase(SimpleTestCase):
         self.assertEqual(mode_1, 'prefer')
         self.assertEqual(mode_2, 'require')
 
+    def test_dj_database_url_parse_respects_rewritten_url_over_env(self):
+        """Verifies dj_database_url.parse uses the passed rewritten URL rather than stale os.environ['DATABASE_URL']."""
+        import dj_database_url
+        with patch_env(DATABASE_URL='postgresql://:@repairmybikebackend.railway.internal:5432/'):
+            rewritten = 'postgresql://postgres:secret@postgres.railway.internal:5432/railway'
+            parsed = dj_database_url.parse(rewritten, conn_max_age=60, conn_health_checks=True, ssl_require=False)
+            self.assertEqual(parsed['HOST'], 'postgres.railway.internal')
+            self.assertEqual(parsed['NAME'], 'railway')
+            self.assertEqual(parsed['USER'], 'postgres')
+
+    def test_redis_ignore_exceptions_and_internal_rewrite(self):
+        """Verifies REDIS_URL internal mesh rewrite regex and DJANGO_REDIS_IGNORE_EXCEPTIONS."""
+        import re
+        self.assertTrue(getattr(settings, 'DJANGO_REDIS_IGNORE_EXCEPTIONS', False))
+        redis_url = "redis://default:secret@switchback.proxy.rlwy.net:26955"
+        rewritten = re.sub(r'@[^/:]+(?::\d+)?', '@redis.railway.internal:6379', redis_url)
+        self.assertEqual(rewritten, "redis://default:secret@redis.railway.internal:6379")
+
 class patch_env:
     def __init__(self, **kwargs):
         self.kwargs = kwargs

@@ -164,8 +164,8 @@ elif DATABASE_URL:
     # Production database configuration (Railway PostgreSQL)
     db_conn_max_age = config('DB_CONN_MAX_AGE', default=60, cast=int)
     DATABASES = {
-        'default': dj_database_url.config(
-            default=DATABASE_URL,
+        'default': dj_database_url.parse(
+            DATABASE_URL,
             conn_max_age=db_conn_max_age,
             conn_health_checks=True,
             ssl_require=ssl_require,
@@ -202,6 +202,15 @@ else:
 
 # Redis Cache Configuration
 REDIS_URL = config('REDIS_URL', default='')
+redis_host_env = config('REDIS_HOST', default=config('REDISHOST', default=''))
+redis_port_env = config('REDIS_PORT', default=config('REDISPORT', default='6379'))
+if is_railway and REDIS_URL and 'proxy.rlwy.net' in REDIS_URL:
+    internal_redis = redis_host_env if redis_host_env and 'railway.internal' in redis_host_env else 'redis.railway.internal'
+    REDIS_URL = re.sub(r'@[^/:]+(?::\d+)?', f'@{internal_redis}:{redis_port_env}', REDIS_URL)
+    print(f"[INFO] Railway container detected: routed REDIS_URL to internal mesh '{internal_redis}:{redis_port_env}'")
+
+DJANGO_REDIS_IGNORE_EXCEPTIONS = True
+DJANGO_REDIS_LOG_IGNORED_EXCEPTIONS = True
 
 if DEBUG or not REDIS_URL:
     # Local development - use in-memory cache
@@ -213,7 +222,7 @@ if DEBUG or not REDIS_URL:
     }
     print("[OK] Configured local memory cache for development")
 else:
-    # Production - use Redis cache
+    # Production - use Redis cache with safe fallback on transient disconnects
     try:
         CACHES = {
             'default': {
@@ -221,10 +230,11 @@ else:
                 'LOCATION': REDIS_URL,
                 'OPTIONS': {
                     'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+                    'IGNORE_EXCEPTIONS': True,
                     'CONNECTION_POOL_KWARGS': {
                         'retry_on_timeout': True,
-                        'socket_connect_timeout': 5,
-                        'socket_timeout': 5,
+                        'socket_connect_timeout': 3,
+                        'socket_timeout': 3,
                     },
                 },
                 'KEY_PREFIX': 'vehicle_repair',
@@ -591,9 +601,27 @@ def _validate_security_configuration():
         if not DESCOPE_PROJECT_ID or not DESCOPE_MANAGEMENT_KEY:
             warnings.append('WARNING: Descope credentials not configured - authentication may fail')
 
-        # 6. Database production validation (prohibit SQLite in production)
-        if not IS_TESTING and (not DATABASE_URL or 'sqlite' in DATABASES['default']['ENGINE']):
-            errors.append('CRITICAL: Production mode requires PostgreSQL DATABASE_URL. SQLite is prohibited in production.')
+        # 6. Database production validation (prohibit SQLite and malformed/stale DB config in production)
+        if not IS_TESTING:
+            db_conf = DATABASES.get('default', {})
+            db_name = db_conf.get('NAME')
+            db_host = db_conf.get('HOST', '')
+            if not DATABASE_URL or 'sqlite' in db_conf.get('ENGINE', ''):
+                errors.append('CRITICAL: Production mode requires PostgreSQL DATABASE_URL. SQLite is prohibited in production.')
+            if not db_name:
+                errors.append('CRITICAL: Production DATABASE_URL is missing database NAME (e.g. /railway).')
+            if is_railway:
+                self_domain = os.environ.get('RAILWAY_PRIVATE_DOMAIN', '')
+                if not db_host or (self_domain and db_host == self_domain):
+                    errors.append(
+                        f"CRITICAL: Production DB HOST '{db_host}' is invalid or points to this service's own domain. "
+                        "Configure DATABASE_URL=${{Postgres.DATABASE_URL}}."
+                    )
+                elif 'proxy.rlwy.net' in db_host:
+                    errors.append(
+                        "CRITICAL: Production DB HOST must not use Railway public proxy (proxy.rlwy.net). "
+                        "Configure DATABASE_URL=${{Postgres.DATABASE_URL}}."
+                    )
     
     # Report errors and warnings
     if errors:

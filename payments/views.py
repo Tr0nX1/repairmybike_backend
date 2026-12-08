@@ -25,6 +25,12 @@ class PaymentViewSet(viewsets.ViewSet):
             return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
         return [permissions.IsAuthenticated()]
 
+    def _user_owns_booking(self, user, booking):
+        if user.is_staff or user.is_superuser:
+            return True
+        user_phone = getattr(user, 'phone_number', None)
+        return bool(user_phone and booking.customer and booking.customer.phone == user_phone)
+
 
     def list(self, request):
         serializer = self.serializer_class(self.queryset, many=True)
@@ -51,6 +57,12 @@ class PaymentViewSet(viewsets.ViewSet):
         
         booking_id = serializer.validated_data['booking_id']
         booking = get_object_or_404(Booking, id=booking_id)
+
+        if not self._user_owns_booking(request.user, booking):
+            return Response({
+                'error': True,
+                'message': 'You do not have permission to initiate payment for this booking'
+            }, status=status.HTTP_403_FORBIDDEN)
         
         # Check if payment already exists
         if hasattr(booking, 'payment'):
@@ -134,7 +146,12 @@ class PaymentViewSet(viewsets.ViewSet):
         
         # Update payment record
         try:
-            payment = Payment.objects.get(razorpay_order_id=data['razorpay_order_id'])
+            payment = Payment.objects.select_related('booking__customer').get(razorpay_order_id=data['razorpay_order_id'])
+            if not self._user_owns_booking(request.user, payment.booking):
+                return Response({
+                    'error': True,
+                    'message': 'You do not have permission to verify payment for this booking'
+                }, status=status.HTTP_403_FORBIDDEN)
             payment.razorpay_payment_id = data['razorpay_payment_id']
             payment.razorpay_signature = data['razorpay_signature']
             payment.status = 'captured'
