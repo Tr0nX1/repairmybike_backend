@@ -46,7 +46,7 @@ class AddServiceWorkflowTests(APITestCase):
     def test_add_service_success(self):
         self.client.force_authenticate(user=self.staff_user)
         url = reverse('staff-booking-add-service', kwargs={'pk': self.booking.id})
-        response = self.client.post(url, {'service_id': self.service.id})
+        response = self.client.post(url, {'service_id': self.service.id}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['error'], False)
@@ -58,8 +58,8 @@ class AddServiceWorkflowTests(APITestCase):
     def test_cannot_add_duplicate_service(self):
         self.client.force_authenticate(user=self.staff_user)
         url = reverse('staff-booking-add-service', kwargs={'pk': self.booking.id})
-        self.client.post(url, {'service_id': self.service.id})
-        response = self.client.post(url, {'service_id': self.service.id})
+        self.client.post(url, {'service_id': self.service.id}, format='json')
+        response = self.client.post(url, {'service_id': self.service.id}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(response.data['code'], 'SERVICE_ALREADY_ADDED')
@@ -70,7 +70,7 @@ class AddServiceWorkflowTests(APITestCase):
         
         self.client.force_authenticate(user=self.staff_user)
         url = reverse('staff-booking-add-service', kwargs={'pk': self.booking.id})
-        response = self.client.post(url, {'service_id': self.service.id})
+        response = self.client.post(url, {'service_id': self.service.id}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(response.data['code'], 'BOOKING_TERMINAL')
@@ -78,7 +78,7 @@ class AddServiceWorkflowTests(APITestCase):
     def test_regular_staff_cannot_override_custom_price(self):
         self.client.force_authenticate(user=self.staff_user)
         url = reverse('staff-booking-add-service', kwargs={'pk': self.booking.id})
-        response = self.client.post(url, {'service_id': self.service.id, 'custom_price': '500.00'})
+        response = self.client.post(url, {'service_id': self.service.id, 'custom_price': '500.00'}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(response.data['message'], 'Only managers or admins can override service price')
@@ -92,7 +92,7 @@ class AddServiceWorkflowTests(APITestCase):
         )
         self.client.force_authenticate(user=manager_user)
         url = reverse('staff-booking-add-service', kwargs={'pk': self.booking.id})
-        response = self.client.post(url, {'service_id': self.service.id, 'custom_price': '500.00'})
+        response = self.client.post(url, {'service_id': self.service.id, 'custom_price': '500.00'}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.booking.refresh_from_db()

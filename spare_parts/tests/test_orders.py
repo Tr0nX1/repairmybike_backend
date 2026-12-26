@@ -1,8 +1,9 @@
 import threading
 import time
+import unittest
 from decimal import Decimal
 from django.urls import reverse
-from django.db import transaction
+from django.db import connection, transaction
 from rest_framework import status
 from rest_framework.test import APITestCase
 from django.contrib.auth import get_user_model
@@ -118,6 +119,10 @@ class ConcurrentOrderTests(TransactionTestCase):
             stock_qty=1
         )
 
+    @unittest.skipUnless(
+        connection.vendor == 'postgresql',
+        'Multi-threaded row locking test requires PostgreSQL; SQLite locks the entire table.',
+    )
     def test_concurrent_checkout_does_not_oversell(self):
         """Two simultaneous checkouts for qty=1 item, only one succeeds"""
         # Setup carts

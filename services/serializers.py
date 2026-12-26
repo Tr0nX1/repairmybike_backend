@@ -12,6 +12,8 @@ class ServiceCategorySerializer(serializers.ModelSerializer):
     image = serializers.SerializerMethodField()
     
     def get_service_count(self, obj):
+        if hasattr(obj, 'service_count_val'):
+            return obj.service_count_val
         return obj.get_service_count()
     
     def get_image(self, obj):
@@ -41,11 +43,17 @@ class ServiceSerializer(serializers.ModelSerializer):
     is_saved = serializers.SerializerMethodField()
     
     def get_price(self, obj):
-        # Get the lowest price across all vehicle models
-        pricing = obj.pricing.order_by('price').first()
-        return float(pricing.price) if pricing else 0.0
+        # Get the lowest price across all vehicle models (uses prefetch cache when available)
+        pricings = list(obj.pricing.all())
+        if not pricings:
+            return 0.0
+        lowest = min(pricings, key=lambda p: p.price)
+        return float(lowest.price)
 
     def get_is_saved(self, obj):
+        if 'saved_service_ids' in self.context:
+            return obj.id in self.context['saved_service_ids']
+
         request = self.context.get('request')
         if not request:
             return False

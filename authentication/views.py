@@ -330,7 +330,7 @@ class UserLogoutView(APIView):
     def post(self, request):
         try:
             descope_client = create_descope_client()
-            refresh_token = request.data.get('refresh_token') if isinstance(request.data, dict) else None
+            refresh_token = (request.data.get('refresh_token') or request.data.get('refresh')) if isinstance(request.data, dict) else None
             auth_header = request.META.get('HTTP_AUTHORIZATION', '')
             session_token = auth_header.split(' ', 1)[1] if auth_header.startswith('Bearer ') else None
             if refresh_token:

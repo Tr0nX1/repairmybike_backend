@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.core.cache import cache
+from django.db.models import Count
 from .models import ServiceCategory, Service, ServicePricing, UserSavedService, GuestSavedService
 from .serializers import (
     ServiceCategorySerializer, ServiceSerializer, ServicePricingSerializer,
@@ -13,7 +14,7 @@ from authentication.models import GuestSession
 
 
 class ServiceCategoryViewSet(viewsets.ModelViewSet):
-    queryset = ServiceCategory.objects.all()
+    queryset = ServiceCategory.objects.annotate(service_count_val=Count('services')).all()
     serializer_class = ServiceCategorySerializer
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     
@@ -64,9 +65,30 @@ class ServiceCategoryViewSet(viewsets.ModelViewSet):
 
 
 class ServiceViewSet(viewsets.ModelViewSet):
-    queryset = Service.objects.all()
+    queryset = Service.objects.select_related('service_category').prefetch_related('pricing').all()
     serializer_class = ServiceSerializer
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        request = getattr(self, 'request', None)
+        saved_ids = set()
+        if request:
+            user = request.user
+            if user.is_authenticated:
+                saved_ids = set(
+                    UserSavedService.objects.filter(user=user).values_list('service_id', flat=True)
+                )
+            else:
+                guest_id = getattr(user, 'guest_id', None)
+                if guest_id:
+                    saved_ids = set(
+                        GuestSavedService.objects.filter(
+                            guest_session__guest_id=guest_id
+                        ).values_list('service_id', flat=True)
+                    )
+        context['saved_service_ids'] = saved_ids
+        return context
     
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
