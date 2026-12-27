@@ -56,8 +56,8 @@ class IsBookingOwnerOrStaff(permissions.BasePermission):
     """
     
     def has_object_permission(self, request, view, obj):
-        # Staff and admins have full access
-        if request.user and (request.user.is_staff or request.user.is_superuser):
+        # Staff, managers, and admins have full access
+        if request.user and (request.user.is_staff or request.user.is_superuser or getattr(request.user, 'is_manager', False)):
             return True
         
         # Authenticated customers can only access their own bookings
@@ -97,8 +97,8 @@ class BookingViewSet(viewsets.ModelViewSet):
         if not user or not user.is_authenticated:
             return Booking.objects.none()
         
-        # Staff and admins see all bookings
-        if user.is_staff or user.is_superuser:
+        # Staff, managers, and admins see all bookings
+        if user.is_staff or user.is_superuser or getattr(user, 'is_manager', False):
             return self.queryset
         
         # Authenticated customers see only their bookings
@@ -127,7 +127,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         return bool(
             user
             and user.is_authenticated
-            and (user.is_superuser or user.is_staff or getattr(user, 'is_manager', False))
+            and (user.is_superuser or getattr(user, 'is_manager', False))
         )
     
     def _user_can_access_booking(self, request, booking):
@@ -138,7 +138,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         user = request.user
         if not user or not user.is_authenticated:
             return False
-        if user.is_staff or user.is_superuser:
+        if user.is_staff or user.is_superuser or getattr(user, 'is_manager', False):
             return True
         try:
             customer = Customer.objects.get(phone=user.phone_number)
@@ -200,7 +200,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN
             )
         
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not (request.user.is_staff or request.user.is_superuser or getattr(request.user, 'is_manager', False)):
             return Response(
                 {'error': True, 'message': 'Only staff can update bookings'},
                 status=status.HTTP_403_FORBIDDEN
@@ -221,7 +221,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN
             )
         
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not (request.user.is_staff or request.user.is_superuser or getattr(request.user, 'is_manager', False)):
             return Response(
                 {'error': True, 'message': 'Only staff can update bookings'},
                 status=status.HTTP_403_FORBIDDEN
@@ -242,7 +242,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN
             )
         
-        if not (request.user.is_staff or request.user.is_superuser):
+        if not (request.user.is_staff or request.user.is_superuser or getattr(request.user, 'is_manager', False)):
             return Response(
                 {'error': True, 'message': 'Only staff can delete bookings'},
                 status=status.HTTP_403_FORBIDDEN

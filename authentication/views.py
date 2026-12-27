@@ -684,7 +684,7 @@ class StaffLoginView(APIView):
                     user = User.objects.create_user(username=username, email=email, first_name=first_name, last_name=last_name, phone_number=phone_number, is_active=True, is_staff=True)
                 except StaffDirectory.DoesNotExist:
                     return Response({'error': 'User not found'}, status=status.HTTP_403_FORBIDDEN)
-            if not (user.is_staff or user.is_superuser):
+            if not (user.is_staff or user.is_superuser or getattr(user, 'is_manager', False)):
                 return Response({'error': 'Staff privileges required'}, status=status.HTTP_403_FORBIDDEN)
             
             session_jwt = auth_response.get("sessionToken", {}).get("jwt")
@@ -706,7 +706,7 @@ class StaffPasswordLoginView(APIView):
             try:
                 candidate = User.objects.get(email=identifier); user = authenticate(request, username=candidate.username, password=password)
             except User.DoesNotExist: user = None
-        if not user or not (user.is_staff or user.is_superuser):
+        if not user or not (user.is_staff or user.is_superuser or getattr(user, 'is_manager', False)):
             return Response({'error': 'Invalid credentials or permissions'}, status=status.HTTP_401_UNAUTHORIZED)
         token = uuid.uuid4().hex
         UserSession.objects.update_or_create(user=user, session_token=token, defaults={'expires_at': timezone.now() + timedelta(hours=8), 'is_active': True, 'device_id': device_id, 'user_agent': request.META.get('HTTP_USER_AGENT'), 'ip_address': request.META.get('REMOTE_ADDR'), 'last_activity': timezone.now()})

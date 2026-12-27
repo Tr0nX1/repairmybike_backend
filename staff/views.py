@@ -737,8 +737,12 @@ class StaffBookingViewSet(viewsets.ModelViewSet):
     serializer_class = BookingDetailSerializer
 
     VALID_TRANSITIONS = {
-        'pending': ['confirmed', 'cancelled'],
-        'confirmed': ['in_progress', 'cancelled'],
+        'pending': ['assigned', 'confirmed', 'cancelled'],
+        'assigned': ['en_route', 'arrived', 'started', 'confirmed', 'in_progress', 'cancelled'],
+        'en_route': ['arrived', 'started', 'in_progress', 'cancelled'],
+        'arrived': ['started', 'in_progress', 'cancelled'],
+        'started': ['in_progress', 'completed', 'cancelled'],
+        'confirmed': ['assigned', 'en_route', 'arrived', 'started', 'in_progress', 'cancelled'],
         'in_progress': ['completed', 'cancelled'],
         'completed': [],
         'cancelled': [],
