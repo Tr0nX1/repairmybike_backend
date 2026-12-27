@@ -1,5 +1,7 @@
 import logging
 from decimal import Decimal
+from email.mime.image import MIMEImage
+from pathlib import Path
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
@@ -44,6 +46,12 @@ def _send_email(
             to=[recipient],
         )
         msg.attach_alternative(html_body, 'text/html')
+        logo_path = Path(settings.BASE_DIR) / 'static' / 'images' / 'rmb_logo.png'
+        if logo_path.exists():
+            img = MIMEImage(logo_path.read_bytes())
+            img.add_header('Content-ID', '<rmb_logo>')
+            img.add_header('Content-Disposition', 'inline', filename='rmb_logo.png')
+            msg.attach(img)
         if pdf_attachment:
             filename, pdf_bytes = pdf_attachment
             msg.attach(filename, pdf_bytes, 'application/pdf')
@@ -116,7 +124,10 @@ def send_subscription_confirmation_email(subscription) -> bool:
 
     html_body = f"""
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;padding:24px;color:#1e293b;">
-      <h2 style="margin:0 0 4px;color:#0b1220;">{escape(shop['name'])}</h2>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+        <img src="cid:rmb_logo" alt="RepairMyBike" style="height:40px;width:auto;border-radius:8px;" />
+        <h2 style="margin:0;color:#0b1220;">{escape(shop['name'])}</h2>
+      </div>
       <p style="margin:0 0 16px;font-size:12px;color:#64748b;">{escape(shop['address'])}</p>
       <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:14px;margin-bottom:16px;">
         <strong style="color:#065f46;">Subscription Approved &amp; Active — {escape(conf_no)}</strong><br/>
@@ -189,7 +200,10 @@ def send_booking_receipt_email(booking, amount_collected=None) -> bool:
 
     html_body = f"""
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;padding:24px;color:#1e293b;">
-      <h2 style="margin:0 0 4px;color:#0b1220;">{escape(shop['name'])}</h2>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+        <img src="cid:rmb_logo" alt="RepairMyBike" style="height:40px;width:auto;border-radius:8px;" />
+        <h2 style="margin:0;color:#0b1220;">{escape(shop['name'])}</h2>
+      </div>
       <p style="margin:0 0 16px;font-size:12px;color:#64748b;">{escape(shop['address'])}</p>
       <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:14px;margin-bottom:16px;">
         <strong style="color:#065f46;">PAID IN CASH — {escape(receipt_no)}</strong><br/>
@@ -251,7 +265,10 @@ def send_order_confirmation_email(order, event_label: str = 'Confirmed') -> bool
 
     html_body = f"""
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;padding:24px;color:#1e293b;">
-      <h2 style="margin:0 0 4px;color:#0b1220;">{escape(shop['name'])}</h2>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+        <img src="cid:rmb_logo" alt="RepairMyBike" style="height:40px;width:auto;border-radius:8px;" />
+        <h2 style="margin:0;color:#0b1220;">{escape(shop['name'])}</h2>
+      </div>
       <p style="margin:0 0 16px;font-size:12px;color:#64748b;">{escape(shop['address'])}</p>
       <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:14px;margin-bottom:16px;">
         <strong style="color:#1e3a8a;">Order {escape(event_label)} — {escape(conf_no)}</strong><br/>

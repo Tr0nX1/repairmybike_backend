@@ -1,11 +1,18 @@
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 
+from django.conf import settings
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+
+def _get_logo_path():
+    p = Path(settings.BASE_DIR) / 'static' / 'images' / 'rmb_logo.png'
+    return str(p) if p.exists() else None
 
 
 def _get_shop_meta():
@@ -50,10 +57,15 @@ def _build_pdf(title_right: str, ref_no: str, status_label: str, rows_meta: list
     section_hdr = ParagraphStyle('SectionHdr', parent=styles['Normal'], fontSize=9, textColor=colors.HexColor('#475569'), spaceBefore=8, spaceAfter=4)
 
     contact_line = ' · '.join(x for x in [shop['phone'], shop['email']] if x)
-    left_header = [
+    logo_path = _get_logo_path()
+    left_header = []
+    if logo_path:
+        left_header.append(Image(logo_path, width=22 * mm, height=22 * mm))
+        left_header.append(Spacer(1, 3))
+    left_header.extend([
         Paragraph(shop['name'], brand_style),
         Paragraph(shop['address'], muted_style),
-    ]
+    ])
     if contact_line:
         left_header.append(Paragraph(contact_line, muted_style))
 
