@@ -545,6 +545,19 @@ class PaymentCollectionViewSet(viewsets.GenericViewSet):
             }
         )
 
+        _booking_id = booking.id
+        _amount = amount
+
+        def _send_receipt():
+            from repairmybike.emails import send_booking_receipt_email
+            bk = Booking.objects.select_related(
+                'customer', 'vehicle_model__vehicle_brand'
+            ).filter(id=_booking_id).first()
+            if bk:
+                send_booking_receipt_email(bk, amount_collected=_amount)
+
+        transaction.on_commit(_send_receipt)
+
         return Response({
             'error': False,
             'message': 'Cash collection recorded successfully',

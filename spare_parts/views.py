@@ -1007,7 +1007,12 @@ class OrderViewSet(viewsets.ModelViewSet):
             try:
                 from django.contrib.auth import get_user_model
                 from notifications.models import Notification
+                from repairmybike.emails import send_order_confirmation_email
                 from repairmybike.fcm import send_push_notification
+                if _new_status == 'confirmed':
+                    ord_obj = Order.objects.select_related('user').filter(id=_order_id).first()
+                    if ord_obj:
+                        send_order_confirmation_email(ord_obj, event_label='Confirmed')
                 User = get_user_model()
                 
                 # Find customer
@@ -1066,6 +1071,16 @@ class OrderViewSet(viewsets.ModelViewSet):
         
         transaction.on_commit(notify_customer_order_update)
 
+        _paid_order_id = order.id
+
+        def _send_paid_order_email():
+            from repairmybike.emails import send_order_confirmation_email
+            ord_obj = Order.objects.select_related('user').filter(id=_paid_order_id).first()
+            if ord_obj:
+                send_order_confirmation_email(ord_obj, event_label='Paid in Cash')
+
+        transaction.on_commit(_send_paid_order_email)
+
         order = self.get_queryset().get(pk=order.pk)
         return Response({
             'error': False,
@@ -1112,6 +1127,16 @@ class OrderViewSet(viewsets.ModelViewSet):
                 'order_id': order.id,
             }
         )
+
+        _paid_order_id = order.id
+
+        def _send_paid_order_email():
+            from repairmybike.emails import send_order_confirmation_email
+            ord_obj = Order.objects.select_related('user').filter(id=_paid_order_id).first()
+            if ord_obj:
+                send_order_confirmation_email(ord_obj, event_label='Paid in Cash')
+
+        transaction.on_commit(_send_paid_order_email)
 
         order = self.get_queryset().get(pk=order.pk)
         return Response({

@@ -266,6 +266,7 @@ class SubscriptionViewSet(viewsets.ModelViewSet):
         def notify_customer():
             try:
                 from notifications.models import Notification
+                from repairmybike.emails import send_subscription_confirmation_email
                 from repairmybike.fcm import send_push_notification
                 plan_name = subscription.plan.name
                 visits = subscription.plan.included_visits or 0
@@ -286,6 +287,8 @@ class SubscriptionViewSet(viewsets.ModelViewSet):
                         {'type': 'subscription_approved',
                          'subscription_id': str(subscription.id)}
                     )
+
+                send_subscription_confirmation_email(subscription)
                 
                 ActivityLog.objects.create(
                     user=request.user,
