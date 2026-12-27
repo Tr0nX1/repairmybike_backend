@@ -202,7 +202,15 @@ class UserProfileUpdateSerializer(serializers.ModelSerializer):
         ]
 
     def validate_email(self, value):
-        return (value or '').strip()
+        cleaned = (value or '').strip().lower()
+        if not cleaned:
+            return ''
+        qs = User.objects.filter(email__iexact=cleaned)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("This email address is already linked to another account.")
+        return cleaned
 
     def validate_phone_number(self, value):
         cleaned = (value or '').strip()
