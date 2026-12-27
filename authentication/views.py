@@ -258,7 +258,7 @@ class UserProfileView(RetrieveUpdateAPIView):
         return self.request.user
     
     def get_serializer_class(self):
-        if self.request.method == 'PATCH':
+        if self.request.method in ('PATCH', 'PUT'):
             return UserProfileUpdateSerializer
         return UserSerializer
 
@@ -615,7 +615,7 @@ class RefreshTokenView(APIView):
             if new_refresh_jwt:
                 UserSession.objects.filter(refresh_token=refresh_token).update(
                     session_token=session_jwt, refresh_token=new_refresh_jwt,
-                    expires_at=timezone.now() + timedelta(hours=8), last_activity=timezone.now()
+                    expires_at=timezone.now() + timedelta(days=30), last_activity=timezone.now()
                 )
             else:
                 UserSession.objects.filter(refresh_token=refresh_token).update(session_token=session_jwt, last_activity=timezone.now())

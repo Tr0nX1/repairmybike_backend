@@ -549,12 +549,26 @@ class PaymentCollectionViewSet(viewsets.GenericViewSet):
         _amount = amount
 
         def _send_receipt():
+            from notifications.models import Notification
             from repairmybike.emails import send_booking_receipt_email
             bk = Booking.objects.select_related(
                 'customer', 'vehicle_model__vehicle_brand'
             ).filter(id=_booking_id).first()
             if bk:
                 send_booking_receipt_email(bk, amount_collected=_amount)
+                if bk.customer:
+                    cust_user = User.objects.filter(
+                        Q(phone_number=bk.customer.phone) | Q(email=bk.customer.email)
+                    ).first() if (bk.customer.phone or bk.customer.email) else None
+                    if cust_user:
+                        year = bk.created_at.year if bk.created_at else 2026
+                        receipt_no = f"RMB-{year}-{bk.id:04d}"
+                        Notification.objects.create(
+                            user=cust_user,
+                            title="Cash Payment Receipt",
+                            message=f"Payment of ₹{_amount} received in cash for Booking #{bk.id} (Receipt {receipt_no}).",
+                            notification_type='payment',
+                        )
 
         transaction.on_commit(_send_receipt)
 

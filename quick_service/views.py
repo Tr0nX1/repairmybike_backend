@@ -3,10 +3,6 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from authentication.authentication import (
-    GuestAuthentication,
-    PasswordSessionAuthentication,
-)
 from authentication.permissions import IsGuestOrAuthenticated
 from staff.permissions import IsStaffAuthenticated
 
@@ -41,7 +37,6 @@ class QuickServiceRequestViewSet(viewsets.ModelViewSet):
     - GET  /api/quick-service/requests/{id}/ (Retrieve request detail)
     - PATCH /api/quick-service/requests/{id}/ (Staff update status, notes, vehicle fields, total)
     """
-    authentication_classes = [PasswordSessionAuthentication, GuestAuthentication]
 
     def get_queryset(self):
         user = getattr(self.request, 'user', None)

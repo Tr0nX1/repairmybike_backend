@@ -1074,10 +1074,20 @@ class OrderViewSet(viewsets.ModelViewSet):
         _paid_order_id = order.id
 
         def _send_paid_order_email():
+            from notifications.models import Notification
             from repairmybike.emails import send_order_confirmation_email
             ord_obj = Order.objects.select_related('user').filter(id=_paid_order_id).first()
             if ord_obj:
                 send_order_confirmation_email(ord_obj, event_label='Paid in Cash')
+                if ord_obj.user:
+                    year = ord_obj.created_at.year if ord_obj.created_at else 2026
+                    conf_no = f"RMB-ORD-{year}-{ord_obj.id:04d}"
+                    Notification.objects.create(
+                        user=ord_obj.user,
+                        title="Order Cash Receipt",
+                        message=f"Cash payment of ₹{ord_obj.amount_total} received for Order #{ord_obj.id} ({conf_no}).",
+                        notification_type='order_update',
+                    )
 
         transaction.on_commit(_send_paid_order_email)
 
@@ -1131,10 +1141,20 @@ class OrderViewSet(viewsets.ModelViewSet):
         _paid_order_id = order.id
 
         def _send_paid_order_email():
+            from notifications.models import Notification
             from repairmybike.emails import send_order_confirmation_email
             ord_obj = Order.objects.select_related('user').filter(id=_paid_order_id).first()
             if ord_obj:
                 send_order_confirmation_email(ord_obj, event_label='Paid in Cash')
+                if ord_obj.user:
+                    year = ord_obj.created_at.year if ord_obj.created_at else 2026
+                    conf_no = f"RMB-ORD-{year}-{ord_obj.id:04d}"
+                    Notification.objects.create(
+                        user=ord_obj.user,
+                        title="Order Cash Receipt",
+                        message=f"Cash payment of ₹{ord_obj.amount_total} received for Order #{ord_obj.id} ({conf_no}).",
+                        notification_type='order_update',
+                    )
 
         transaction.on_commit(_send_paid_order_email)
 
