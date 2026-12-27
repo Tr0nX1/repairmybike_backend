@@ -192,11 +192,28 @@ class UserSessionSerializer(serializers.ModelSerializer):
 
 
 class UserProfileUpdateSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(required=False, allow_blank=True, allow_null=True)
+    phone_number = serializers.CharField(max_length=20, required=False, allow_blank=True, allow_null=True)
+
     class Meta:
         model = User
         fields = [
             'first_name', 'last_name', 'phone_number', 'profile_picture', 'email'
         ]
+
+    def validate_email(self, value):
+        return (value or '').strip()
+
+    def validate_phone_number(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            return None
+        qs = User.objects.filter(phone_number=cleaned)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("This phone number is already linked to another account.")
+        return cleaned
 
 
 class PhoneOTPRequestSerializer(serializers.Serializer):
