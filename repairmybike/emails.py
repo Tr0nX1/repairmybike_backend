@@ -27,7 +27,13 @@ def _get_shop_meta():
     }
 
 
-def _send_email(recipient: str, subject: str, text_body: str, html_body: str) -> bool:
+def _send_email(
+    recipient: str,
+    subject: str,
+    text_body: str,
+    html_body: str,
+    pdf_attachment: tuple[str, bytes] | None = None,
+) -> bool:
     if not recipient or '@' not in recipient:
         return False
     try:
@@ -38,6 +44,9 @@ def _send_email(recipient: str, subject: str, text_body: str, html_body: str) ->
             to=[recipient],
         )
         msg.attach_alternative(html_body, 'text/html')
+        if pdf_attachment:
+            filename, pdf_bytes = pdf_attachment
+            msg.attach(filename, pdf_bytes, 'application/pdf')
         msg.send(fail_silently=False)
         return True
     except Exception as exc:
@@ -126,7 +135,9 @@ def send_subscription_confirmation_email(subscription) -> bool:
       </p>
     </div>
     """
-    return _send_email(recipient, subject, '\n'.join(lines), html_body)
+    from repairmybike.pdf import generate_subscription_pdf_bytes
+    pdf_bytes = generate_subscription_pdf_bytes(subscription)
+    return _send_email(recipient, subject, '\n'.join(lines), html_body, (f'{conf_no}.pdf', pdf_bytes))
 
 
 def send_booking_receipt_email(booking, amount_collected=None) -> bool:
@@ -196,7 +207,9 @@ def send_booking_receipt_email(booking, amount_collected=None) -> bool:
       </p>
     </div>
     """
-    return _send_email(recipient, subject, '\n'.join(lines), html_body)
+    from repairmybike.pdf import generate_booking_pdf_bytes
+    pdf_bytes = generate_booking_pdf_bytes(booking, amount_collected=amount_collected)
+    return _send_email(recipient, subject, '\n'.join(lines), html_body, (f'{receipt_no}.pdf', pdf_bytes))
 
 
 def send_order_confirmation_email(order, event_label: str = 'Confirmed') -> bool:
@@ -256,4 +269,6 @@ def send_order_confirmation_email(order, event_label: str = 'Confirmed') -> bool
       </p>
     </div>
     """
-    return _send_email(recipient, subject, '\n'.join(lines), html_body)
+    from repairmybike.pdf import generate_order_pdf_bytes
+    pdf_bytes = generate_order_pdf_bytes(order)
+    return _send_email(recipient, subject, '\n'.join(lines), html_body, (f'{conf_no}.pdf', pdf_bytes))

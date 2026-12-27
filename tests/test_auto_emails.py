@@ -74,6 +74,11 @@ class AutoConfirmationEmailTests(APITestCase):
         self.assertIn('3 of 3 visits remaining', sent.body)
         self.assertIn('General Bike Inspection', sent.body)
         self.assertIn('Priority booking slots', sent.body)
+        self.assertEqual(len(sent.attachments), 1)
+        fname, content, mime = sent.attachments[0]
+        self.assertTrue(fname.endswith('.pdf'))
+        self.assertEqual(mime, 'application/pdf')
+        self.assertTrue(content.startswith(b'%PDF'))
 
     def test_booking_cash_collection_sends_receipt_email(self):
         vt = VehicleType.objects.create(name='Bike')
@@ -115,6 +120,11 @@ class AutoConfirmationEmailTests(APITestCase):
         self.assertIn('Cash Payment Receipt', sent.subject)
         self.assertIn('General Service', sent.body)
         self.assertIn('350.00', sent.body)
+        self.assertEqual(len(sent.attachments), 1)
+        fname, content, mime = sent.attachments[0]
+        self.assertTrue(fname.endswith('.pdf'))
+        self.assertEqual(mime, 'application/pdf')
+        self.assertTrue(content.startswith(b'%PDF'))
 
     def test_order_confirm_and_cash_paid_send_confirmation_emails(self):
         cat = SparePartCategory.objects.create(name='Filters', slug='filters')
@@ -169,3 +179,8 @@ class AutoConfirmationEmailTests(APITestCase):
         self.assertGreaterEqual(len(paid_msgs), 1, subjects)
         self.assertIn('Oil Filter', paid_msgs[0].body)
         self.assertIn('400.00', paid_msgs[0].body)
+        self.assertEqual(len(paid_msgs[0].attachments), 1)
+        fname, content, mime = paid_msgs[0].attachments[0]
+        self.assertTrue(fname.endswith('.pdf'))
+        self.assertEqual(mime, 'application/pdf')
+        self.assertTrue(content.startswith(b'%PDF'))
