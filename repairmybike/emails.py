@@ -131,7 +131,7 @@ def send_subscription_confirmation_email(subscription) -> bool:
       <h4 style="margin:12px 0 6px;">Included Benefits</h4>
       <ul style="margin:0 0 16px;padding-left:20px;">{ben_html}</ul>
       <p style="font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px;">
-        Thank you for riding with {escape(shop['name'])}!
+        Thank you for choosing {escape(shop['name'])}!
       </p>
     </div>
     """
