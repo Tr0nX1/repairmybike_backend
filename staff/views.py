@@ -209,7 +209,7 @@ def close_cash_session(request, session, actual_closing, notes=None):
     session.variance = reconciliation.variance
     session.status = (
         CashSession.STATUS_PENDING_APPROVAL
-        if abs(reconciliation.variance) > Decimal('100.00')
+        if reconciliation.variance != Decimal('0.00')
         else CashSession.STATUS_APPROVED
     )
     if notes is not None:
@@ -1086,6 +1086,12 @@ class StaffBookingViewSet(viewsets.ModelViewSet):
         except Booking.DoesNotExist:
             return Response({'error': True, 'message': 'Booking not found'}, status=status.HTTP_404_NOT_FOUND)
 
+        if booking.booking_status in ['completed', 'cancelled']:
+            return Response(
+                {'error': 'Cannot remove parts from a completed or cancelled booking', 'code': 'BOOKING_TERMINAL'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
             bp = BookingPart.objects.select_for_update().select_related('spare_part').get(id=bp_id, booking=booking)
         except BookingPart.DoesNotExist:
@@ -1149,9 +1155,18 @@ class StaffBookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if bp.approval_status != BookingPart.APPROVAL_PENDING:
+        if bp.approval_status == BookingPart.APPROVAL_APPROVED and not request.user.is_superuser:
             return Response(
-                {'error': 'Only pending parts can be removed', 'code': 'PART_NOT_PENDING'},
+                {
+                    'error': True,
+                    'message': 'Approved parts require admin permission or customer re-approval before removal',
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if bp.approval_status not in (BookingPart.APPROVAL_PENDING, BookingPart.APPROVAL_APPROVED):
+            return Response(
+                {'error': 'Only pending or admin-approved parts can be removed', 'code': 'PART_NOT_PENDING'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

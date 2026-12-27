@@ -90,20 +90,104 @@ class CashSessionTests(APITestCase):
         self.assertEqual(session.status, 'pending_approval')
         self.assertEqual(session.variance, Decimal('200.00'))
 
-    def test_variance_under_100_auto_approves(self):
-        """Close with variance <=100 sets status='approved'"""
+    def test_exact_zero_variance_auto_approves(self):
+        """Close with exact ₹0.00 variance sets status='approved'"""
         self.client.force_authenticate(user=self.staff_user)
         self.client.post(reverse('cash-session-start'), {'opening_balance': 0}, format='json')
         self.client.post(reverse('staff-payment-collect'), {'booking_id': self.booking.id, 'amount': 500}, format='json')
-        
-        # Expected: 500. Actual: 550. Variance: 50 (<= 100)
+
         session = CashSession.objects.filter(staff=self.staff_user, status='open').first()
         url = reverse('cash-session-close', kwargs={'pk': session.id})
-        resp = self.client.post(url, {'actual_closing_balance': 550}, format='json')
-        
+        resp = self.client.post(url, {'actual_closing_balance': 500}, format='json')
+
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         session.refresh_from_db()
         self.assertEqual(session.status, 'approved')
+        self.assertEqual(session.variance, Decimal('0.00'))
+
+    def test_small_excess_variance_requires_manager_approval(self):
+        """Close with even ₹1.00 excess sets status='pending_approval'"""
+        self.client.force_authenticate(user=self.staff_user)
+        self.client.post(reverse('cash-session-start'), {'opening_balance': 0}, format='json')
+        self.client.post(reverse('staff-payment-collect'), {'booking_id': self.booking.id, 'amount': 500}, format='json')
+
+        session = CashSession.objects.filter(staff=self.staff_user, status='open').first()
+        url = reverse('cash-session-close', kwargs={'pk': session.id})
+        resp = self.client.post(url, {'actual_closing_balance': 501}, format='json')
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        session.refresh_from_db()
+        self.assertEqual(session.status, 'pending_approval')
+        self.assertEqual(session.variance, Decimal('1.00'))
+
+    def test_small_shortage_variance_requires_manager_approval_and_can_be_flagged(self):
+        """Close with ₹50.00 shortage goes to pending_approval and manager can flag it"""
+        self.client.force_authenticate(user=self.staff_user)
+        self.client.post(reverse('cash-session-start'), {'opening_balance': 0}, format='json')
+        self.client.post(reverse('staff-payment-collect'), {'booking_id': self.booking.id, 'amount': 500}, format='json')
+
+        session = CashSession.objects.filter(staff=self.staff_user, status='open').first()
+        close_url = reverse('cash-session-close', kwargs={'pk': session.id})
+        resp = self.client.post(close_url, {'actual_closing_balance': 450}, format='json')
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        session.refresh_from_db()
+        self.assertEqual(session.status, 'pending_approval')
+        self.assertEqual(session.variance, Decimal('-50.00'))
+
+        # Staff cannot self-approve/flag
+        approve_url = reverse('cash-session-approve', kwargs={'pk': session.id})
+        resp_self = self.client.post(approve_url, {'approved': True}, format='json')
+        self.assertEqual(resp_self.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Manager/Admin flags the ₹50 shortage with notes
+        manager_user = User.objects.create_user(
+            username='manager_cash_test',
+            password='password123',
+            is_staff=True,
+            is_manager=True,
+        )
+        self.client.force_authenticate(user=manager_user)
+        resp_flag = self.client.post(
+            approve_url,
+            {'approved': False, 'notes': '₹50 shortage - follow up'},
+            format='json'
+        )
+        self.assertEqual(resp_flag.status_code, status.HTTP_200_OK)
+        session.refresh_from_db()
+        self.assertEqual(session.status, 'flagged')
+        self.assertEqual(session.approved_by, manager_user)
+        self.assertEqual(session.approval_notes, '₹50 shortage - follow up')
+
+    def test_manager_can_approve_non_zero_excess_session(self):
+        """Close with ₹50.00 excess goes to pending_approval and manager can approve it"""
+        self.client.force_authenticate(user=self.staff_user)
+        self.client.post(reverse('cash-session-start'), {'opening_balance': 0}, format='json')
+        self.client.post(reverse('staff-payment-collect'), {'booking_id': self.booking.id, 'amount': 500}, format='json')
+
+        session = CashSession.objects.filter(staff=self.staff_user, status='open').first()
+        self.client.post(reverse('cash-session-close', kwargs={'pk': session.id}), {'actual_closing_balance': 550}, format='json')
+        session.refresh_from_db()
+        self.assertEqual(session.status, 'pending_approval')
+        self.assertEqual(session.variance, Decimal('50.00'))
+
+        manager_user = User.objects.create_user(
+            username='manager_cash_approve',
+            password='password123',
+            is_staff=True,
+            is_manager=True,
+        )
+        self.client.force_authenticate(user=manager_user)
+        resp = self.client.post(
+            reverse('cash-session-approve', kwargs={'pk': session.id}),
+            {'approved': True, 'notes': 'Customer left ₹50 tip'},
+            format='json'
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        session.refresh_from_db()
+        self.assertEqual(session.status, 'approved')
+        self.assertEqual(session.approved_by, manager_user)
+        self.assertEqual(session.approval_notes, 'Customer left ₹50 tip')
 
     def test_cannot_add_movement_to_closed_session(self):
         """Adding movement after session closed returns 400"""

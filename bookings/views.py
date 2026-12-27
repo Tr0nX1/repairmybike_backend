@@ -276,7 +276,7 @@ class BookingViewSet(viewsets.ModelViewSet):
 
         try:
             booking = Booking.objects.select_for_update().get(pk=pk)
-        except Booking.DoesNotExist:
+        except (Booking.DoesNotExist, ValueError, TypeError):
             return Response(
                 {'error': True, 'message': 'Booking not found'},
                 status=status.HTTP_404_NOT_FOUND
@@ -338,7 +338,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         """
         try:
             booking = Booking.objects.select_for_update().get(pk=pk)
-        except Booking.DoesNotExist:
+        except (Booking.DoesNotExist, ValueError, TypeError):
             return Response(
                 {'error': True, 'message': 'Booking not found'},
                 status=status.HTTP_404_NOT_FOUND
@@ -401,7 +401,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         """
         try:
             booking = Booking.objects.select_for_update().get(pk=pk)
-        except Booking.DoesNotExist:
+        except (Booking.DoesNotExist, ValueError, TypeError):
             return Response(
                 {'error': True, 'message': 'Booking not found'},
                 status=status.HTTP_404_NOT_FOUND
@@ -472,7 +472,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         """
         try:
             booking = Booking.objects.select_for_update().get(pk=pk)
-        except Booking.DoesNotExist:
+        except (Booking.DoesNotExist, ValueError, TypeError):
             return Response(
                 {'error': True, 'message': 'Booking not found'},
                 status=status.HTTP_404_NOT_FOUND
