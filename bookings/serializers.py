@@ -74,11 +74,11 @@ class BookingCreateSerializer(serializers.Serializer):
     subscription_id = serializers.IntegerField(required=False)
     
     def validate_customer_phone(self, value):
-        # Basic phone validation
         import re
-        if not re.match(r'^\+?1?\d{9,15}$', value):
+        cleaned = re.sub(r'[\s\-()]', '', (value or '').strip())
+        if not re.fullmatch(r'\+?\d{10,15}', cleaned):
             raise serializers.ValidationError("Invalid phone number format")
-        return value
+        return cleaned
     
     def validate_appointment_date(self, value):
         if value < timezone.now().date():

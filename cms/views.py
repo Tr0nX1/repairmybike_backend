@@ -5,6 +5,7 @@ from django.db import models
 from django.utils import timezone
 from .models import Banner
 from .serializers import BannerSerializer
+from staff.permissions import IsSuperuserOrManager
 
 class BannerViewSet(viewsets.ModelViewSet):
     queryset = Banner.objects.all()
@@ -24,7 +25,7 @@ class BannerViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action == 'list':
             return [permissions.AllowAny()]
-        return [permissions.IsAdminUser()]
+        return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
 
     def perform_create(self, serializer):
         image = self.request.FILES.get('image')

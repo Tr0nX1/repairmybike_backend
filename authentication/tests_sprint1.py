@@ -56,10 +56,9 @@ class TestSprint1APIs(TestCase):
         data = response.data.get('results', response.data)
         item = data[0]
         expected_keys = {
-            'id', 'name', 'employee_id', 'role', 'is_active', 'email', 'created_at'
+            'id', 'identifier', 'name', 'employee_id', 'role', 'is_active', 'email', 'created_at'
         }
         self.assertTrue(expected_keys.issubset(set(item.keys())))
-        self.assertNotIn('identifier', item)
 
         # email is derived from identifier containing '@'
         self.assertEqual(item['email'], 'staff_dir@example.com')

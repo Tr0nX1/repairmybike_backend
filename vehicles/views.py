@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.core.cache import cache
 from django.db import transaction
+from staff.permissions import IsSuperuserOrManager
 from .models import VehicleType, VehicleBrand, VehicleModel, UserVehicle
 from .serializers import (
     VehicleTypeSerializer, 
@@ -20,7 +21,7 @@ class VehicleTypeViewSet(viewsets.ModelViewSet):
     
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.AllowAny()]
 
     def perform_create(self, serializer):
@@ -44,7 +45,7 @@ class VehicleBrandViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.AllowAny()]
 
     def perform_create(self, serializer):
@@ -64,7 +65,7 @@ class VehicleModelViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.AllowAny()]
 
     def perform_create(self, serializer):

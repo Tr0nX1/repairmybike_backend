@@ -34,6 +34,7 @@ from .serializers import (
 from .authentication import DescopeAuthentication
 from bookings.models import Booking, Customer
 from subscriptions.models import Subscription
+from staff.permissions import IsSuperuserOrManager
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -149,7 +150,7 @@ class ContactSubmissionViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action == 'create':
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+        return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
 
     def perform_create(self, serializer):
         """
@@ -182,7 +183,7 @@ class StaffDirectoryViewSet(viewsets.ModelViewSet):
     """ViewSet for StaffDirectory model"""
     queryset = StaffDirectory.objects.all().order_by('-created_at')
     serializer_class = StaffDirectorySerializer
-    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    permission_classes = [permissions.IsAuthenticated, IsSuperuserOrManager]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ['role', 'is_active']
     search_fields = ['name', 'employee_id', 'role', 'identifier']
@@ -204,7 +205,7 @@ class StaffDirectoryViewSet(viewsets.ModelViewSet):
 
 class CustomerViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for Customer CRM"""
-    permission_classes = [permissions.IsAuthenticated, permissions.IsAdminUser]
+    permission_classes = [permissions.IsAuthenticated, IsSuperuserOrManager]
     search_fields = ['first_name', 'last_name', 'email', 'phone_number']
     ordering_fields = ['total_ltv', 'created_at', 'last_visit']
 

@@ -69,7 +69,8 @@ class TestSprint2APIs(TestCase):
             appointment_date=date.today(),
             appointment_time=time(10, 0),
             total_amount=Decimal('500.00'),
-            booking_status='pending'
+            booking_status='pending',
+            mechanic=self.staff_user,
         )
 
     def test_staff_booking_list_filtering(self):
@@ -99,9 +100,10 @@ class TestSprint2APIs(TestCase):
         url = reverse('staff-booking-update-status', kwargs={'pk': self.booking.id})
         self.client.force_authenticate(user=self.staff_user)
 
-        # Transition to completed
-        response = self.client.patch(url, {'status': 'completed'}, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        # Transition through valid lifecycle: pending -> confirmed -> in_progress -> completed
+        for next_status in ('confirmed', 'in_progress', 'completed'):
+            response = self.client.patch(url, {'status': next_status}, format='json')
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
         
         self.booking.refresh_from_db()
         self.assertEqual(self.booking.booking_status, 'completed')
@@ -150,14 +152,17 @@ class TestSprint2APIs(TestCase):
             booking=self.booking,
             spare_part=self.part,
             quantity=3,
-            unit_price=self.part.sale_price
+            unit_price=self.part.sale_price,
+            approval_status=BookingPart.APPROVAL_APPROVED,
         )
         initial_stock = self.part.stock_qty
         
-        # Complete booking
+        # Complete booking via valid state transitions
         url = reverse('staff-booking-update-status', kwargs={'pk': self.booking.id})
         self.client.force_authenticate(user=self.staff_user)
-        self.client.patch(url, {'status': 'completed'}, format='json')
+        for next_status in ('confirmed', 'in_progress', 'completed'):
+            res = self.client.patch(url, {'status': next_status}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
         
         self.part.refresh_from_db()
         self.assertEqual(self.part.stock_qty, initial_stock - 3)
@@ -188,11 +193,13 @@ class TestSprint2APIs(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
-        # Verify contract per API_INVENTORY.json
-        data = response.data['data']
-        self.assertIn('total_bookings', data)
-        self.assertIn('booking_status', data)
-        self.assertIn('payment_status', data)
+        data = response.data
+        self.assertIn('total_assigned', data)
+        self.assertIn('pending', data)
+        self.assertIn('in_progress', data)
+        self.assertIn('completed_today', data)
+        self.assertIn('pending_cash_amount', data)
+        self.assertIn('low_stock_parts_count', data)
 
     def test_payment_webhook_graceful_check(self):
         # Attempt to resolve webhook URL

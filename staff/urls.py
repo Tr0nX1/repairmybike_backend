@@ -6,6 +6,7 @@ from .views import (
     CashSessionViewSet,
     PaymentCollectionViewSet,
     StaffBookingViewSet,
+    StaffReportsView,
     StaffUserViewSet,
     UserManagementViewSet,
 )
@@ -20,5 +21,6 @@ router.register(r'payments', PaymentCollectionViewSet, basename='staff-payment')
 router.register(r'reconcile-cash', CashReconciliationViewSet, basename='cash-reconciliation')
 
 urlpatterns = [
+    path('reports/', StaffReportsView.as_view(), name='staff-reports'),
     path('', include(router.urls)),
 ]

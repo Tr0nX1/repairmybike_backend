@@ -1,7 +1,9 @@
 from rest_framework import viewsets, status, permissions
+from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
+import re
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
@@ -12,11 +14,12 @@ from .serializers import (
     BookingListSerializer, BookingDetailSerializer,
     FeedbackSerializer
 )
-from services.models import ServicePricing
+from services.models import Service, ServicePricing
 from vehicles.models import VehicleModel
 from subscriptions.models import Subscription
 from spare_parts.models import SparePart
 from staff.models import ActivityLog
+from staff.permissions import IsStaffAuthenticated, IsSuperuserOrManager
 from .models import Feedback
 
 User = get_user_model()
@@ -30,7 +33,7 @@ class FeedbackViewSet(viewsets.ModelViewSet):
         if self.action == 'create':
             return [permissions.AllowAny()]
         if self.action in ['update', 'partial_update', 'destroy']:
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
@@ -630,7 +633,7 @@ class BookingViewSet(viewsets.ModelViewSet):
             total_amount=total_amount,
             payment_method=data.get('payment_method', 'cash'),
             subscription=subscription,
-            notes=data.get('notes', '')
+            customer_notes=data.get('notes', '')
         )
         
         # Create booking services
@@ -654,3 +657,123 @@ class BookingViewSet(viewsets.ModelViewSet):
             'message': 'Booking created successfully',
             'data': response_serializer.data
         }, status=status.HTTP_201_CREATED)
+
+
+class QuickServiceWalkInView(APIView):
+    """Create a walk-in shop booking quickly for staff/admin operators."""
+    permission_classes = [permissions.IsAuthenticated, IsStaffAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        phone_raw = str(request.data.get('phone') or request.data.get('customer_phone') or '').strip()
+        cleaned_phone = re.sub(r'[\s\-()]', '', phone_raw)
+        if not re.fullmatch(r'\+?\d{10,15}', cleaned_phone):
+            return Response(
+                {'error': True, 'message': 'Valid 10 to 15 digit customer phone number is required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        service_ids = request.data.get('service_ids') or []
+        if not isinstance(service_ids, list) or not service_ids:
+            return Response(
+                {'error': True, 'message': 'At least one service_id is required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            service_ids = [int(sid) for sid in service_ids]
+        except (TypeError, ValueError):
+            return Response(
+                {'error': True, 'message': 'service_ids must contain integer IDs'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        vehicle_model = None
+        vm_id = request.data.get('vehicle_model_id')
+        if vm_id:
+            vehicle_model = VehicleModel.objects.filter(id=vm_id).first()
+        if vehicle_model is None:
+            vtype = str(request.data.get('vehicle_type') or '').lower()
+            if 'scooter' in vtype:
+                vehicle_model = VehicleModel.objects.filter(vehicle_brand__vehicle_type__name__icontains='scooter').first()
+            elif 'motor' in vtype or 'bike' in vtype:
+                vehicle_model = VehicleModel.objects.filter(vehicle_brand__vehicle_type__name__iregex=r'bike|motor').first()
+            if vehicle_model is None:
+                vehicle_model = VehicleModel.objects.first()
+
+        if vehicle_model is None:
+            return Response(
+                {'error': True, 'message': 'No vehicle models configured in catalog'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        services = list(Service.objects.filter(id__in=service_ids, active=True))
+        services_by_id = {s.id: s for s in services}
+        missing = [sid for sid in service_ids if sid not in services_by_id]
+        if missing:
+            return Response(
+                {'error': True, 'message': f'Invalid or inactive service ID(s): {missing}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        customer_name = (request.data.get('customer_name') or '').strip() or f'Walk-in {cleaned_phone[-4:]}'
+        customer, created = Customer.objects.get_or_create(
+            phone=cleaned_phone,
+            defaults={'name': customer_name},
+        )
+        if not created and request.data.get('customer_name'):
+            customer.name = customer_name
+            customer.save(update_fields=['name'])
+
+        service_location = request.data.get('service_location') or 'shop'
+        if service_location not in ('home', 'shop'):
+            service_location = 'shop'
+
+        total_amount = 0
+        service_prices = {}
+        for sid in service_ids:
+            pricing = (
+                ServicePricing.objects.filter(service_id=sid, vehicle_model=vehicle_model).first()
+                or ServicePricing.objects.filter(service_id=sid).order_by('price').first()
+            )
+            price = pricing.price if pricing else 0
+            service_prices[sid] = price
+            total_amount += price
+
+        now = timezone.localtime(timezone.now())
+        booking = Booking.objects.create(
+            customer=customer,
+            vehicle_model=vehicle_model,
+            service_location=service_location,
+            address=(request.data.get('address') or '').strip(),
+            appointment_date=now.date(),
+            appointment_time=now.time().replace(microsecond=0),
+            total_amount=total_amount,
+            payment_method='cash',
+            booking_status='confirmed',
+            customer_notes=(request.data.get('notes') or '').strip(),
+        )
+        for sid in service_ids:
+            BookingService.objects.create(booking=booking, service_id=sid, price=service_prices[sid])
+
+        ActivityLog.objects.create(
+            user=request.user,
+            action_type='status_change',
+            description=f'Created walk-in booking #{booking.id} for {customer.phone}',
+            content_object=booking,
+            metadata={'booking_id': booking.id, 'source': 'walk_in'},
+        )
+
+        booking = Booking.objects.select_related(
+            'customer',
+            'vehicle_model__vehicle_brand__vehicle_type',
+        ).prefetch_related('booking_services__service__service_category').get(id=booking.id)
+
+        return Response(
+            {
+                'error': False,
+                'message': 'Walk-in booking created successfully',
+                'data': BookingDetailSerializer(booking).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )

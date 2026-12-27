@@ -4,9 +4,10 @@ from decimal import Decimal, InvalidOperation
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 from rest_framework import viewsets, status
+from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.decorators import action
@@ -454,7 +455,7 @@ class PaymentCollectionViewSet(viewsets.GenericViewSet):
 
     def get_permissions(self):
         if self.action == 'verify':
-            return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.IsAuthenticated(), IsStaffAuthenticated()]
 
     @action(detail=False, methods=['post'], url_path='collect')
@@ -750,11 +751,17 @@ class StaffBookingViewSet(viewsets.ModelViewSet):
         
         from django.utils import timezone
         today = timezone.now().date()
-        
+        pending_cash_agg = qs.filter(payment_method='cash', payment_status='pending').aggregate(total=Sum('total_amount'))
+        pending_cash_amount = float(pending_cash_agg['total'] or 0)
+        low_stock_parts_count = SparePart.objects.filter(active=True, stock_qty__lte=5).count()
+
         return Response({
             'total_assigned': qs.count(),
             'pending': qs.filter(
                 booking_status='pending'
+            ).count(),
+            'confirmed': qs.filter(
+                booking_status='confirmed'
             ).count(),
             'in_progress': qs.filter(
                 booking_status='in_progress'
@@ -764,6 +771,8 @@ class StaffBookingViewSet(viewsets.ModelViewSet):
                 updated_at__date=today
             ).count(),
             'cash_collected_today': 0,
+            'pending_cash_amount': pending_cash_amount,
+            'low_stock_parts_count': low_stock_parts_count,
         })
 
     def get_queryset(self):
@@ -1084,9 +1093,9 @@ class StaffBookingViewSet(viewsets.ModelViewSet):
                 'message': 'Approved parts require admin permission or customer re-approval before removal'
             }, status=status.HTTP_403_FORBIDDEN)
 
-        if bp.approval_status != BookingPart.APPROVAL_PENDING:
+        if bp.approval_status not in (BookingPart.APPROVAL_PENDING, BookingPart.APPROVAL_APPROVED):
             return Response(
-                {'error': 'Only pending parts can be removed', 'code': 'PART_NOT_PENDING'},
+                {'error': 'Only pending or admin-approved parts can be removed', 'code': 'PART_NOT_PENDING'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1339,4 +1348,116 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
             'error': False,
             'message': 'Activity log summary retrieved successfully',
             'data': list(counts),
+        })
+
+
+class StaffReportsView(APIView):
+    """
+    Aggregated operational and revenue reports for managers and admins.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsSuperuserOrManager]
+
+    def get(self, request):
+        range_param = (request.query_params.get('range') or '30d').lower()
+        days_map = {'7d': 7, '30d': 30, '90d': 90}
+        days = days_map.get(range_param, 30)
+
+        today = timezone.localdate()
+        start_date = today - timedelta(days=days - 1)
+
+        bookings_qs = Booking.objects.filter(created_at__date__gte=start_date, created_at__date__lte=today)
+        paid_qs = bookings_qs.filter(payment_status='completed')
+
+        cash_collected = float(paid_qs.filter(payment_method='cash').aggregate(total=Sum('total_amount'))['total'] or 0)
+        online_payments = float(paid_qs.filter(payment_method='razorpay').aggregate(total=Sum('total_amount'))['total'] or 0)
+        total_revenue = cash_collected + online_payments
+
+        # Daily revenue & volume trend (last min(days, 14) days for clean charts)
+        chart_days = min(days, 14)
+        chart_start = today - timedelta(days=chart_days - 1)
+        daily_map = {
+            (chart_start + timedelta(days=i)).isoformat(): {'date': (chart_start + timedelta(days=i)).isoformat(), 'cash': 0.0, 'online': 0.0, 'bookings': 0}
+            for i in range(chart_days)
+        }
+        for b in bookings_qs.filter(created_at__date__gte=chart_start).values('created_at__date', 'payment_method', 'payment_status', 'total_amount'):
+            dkey = b['created_at__date'].isoformat()
+            if dkey in daily_map:
+                daily_map[dkey]['bookings'] += 1
+                if b['payment_status'] == 'completed':
+                    amt = float(b['total_amount'] or 0)
+                    if b['payment_method'] == 'razorpay':
+                        daily_map[dkey]['online'] += amt
+                    else:
+                        daily_map[dkey]['cash'] += amt
+
+        status_palette = {
+            'completed': '#10B981',
+            'cancelled': '#EF4444',
+            'in_progress': '#3B82F6',
+            'confirmed': '#6366F1',
+            'pending': '#F59E0B',
+        }
+        status_rows = bookings_qs.values('booking_status').annotate(value=Count('id')).order_by('-value')
+        booking_status_data = [
+            {
+                'name': row['booking_status'].replace('_', ' ').title(),
+                'value': row['value'],
+                'color': status_palette.get(row['booking_status'], '#64748B'),
+            }
+            for row in status_rows
+        ]
+
+        parts_rows = (
+            BookingPart.objects.filter(booking__created_at__date__gte=start_date, approval_status='approved')
+            .values('spare_part__name')
+            .annotate(
+                usage=Sum('quantity'),
+                revenue=Sum(F('quantity') * F('unit_price')),
+            )
+            .order_by('-usage')[:10]
+        )
+        top_parts_data = [
+            {
+                'name': row['spare_part__name'] or 'Unknown Part',
+                'usage': int(row['usage'] or 0),
+                'revenue': float(row['revenue'] or 0),
+            }
+            for row in parts_rows
+        ]
+
+        mech_rows = (
+            bookings_qs.filter(mechanic__isnull=False)
+            .values('mechanic__id', 'mechanic__first_name', 'mechanic__last_name', 'mechanic__username')
+            .annotate(
+                jobs=Count('id'),
+                revenue=Sum('total_amount', filter=Q(booking_status='completed')),
+            )
+            .order_by('-jobs')[:10]
+        )
+        mechanic_performance = []
+        for row in mech_rows:
+            full_name = f"{row['mechanic__first_name'] or ''} {row['mechanic__last_name'] or ''}".strip()
+            mechanic_performance.append({
+                'id': row['mechanic__id'],
+                'name': full_name or row['mechanic__username'],
+                'jobs': row['jobs'],
+                'revenue': float(row['revenue'] or 0),
+            })
+
+        return Response({
+            'error': False,
+            'data': {
+                'range': range_param,
+                'summary': {
+                    'total_revenue': total_revenue,
+                    'cash_collected': cash_collected,
+                    'online_payments': online_payments,
+                    'total_bookings': bookings_qs.count(),
+                    'completed_bookings': bookings_qs.filter(booking_status='completed').count(),
+                },
+                'revenue_data': list(daily_map.values()),
+                'booking_status_data': booking_status_data,
+                'top_parts_data': top_parts_data,
+                'mechanic_performance': mechanic_performance,
+            },
         })

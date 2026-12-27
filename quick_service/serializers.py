@@ -1,3 +1,4 @@
+import re
 from rest_framework import serializers
 from shop.models import ShopInfo
 from .models import QuickServiceConfig, QuickServiceRequest
@@ -71,6 +72,12 @@ class QuickServiceRequestCreateSerializer(serializers.ModelSerializer):
             'name': {'required': True, 'allow_blank': False},
             'phone_number': {'required': True, 'allow_blank': False},
         }
+
+    def validate_phone_number(self, value):
+        cleaned = re.sub(r'[\s\-()]', '', (value or '').strip())
+        if not re.fullmatch(r'\+?\d{10,15}', cleaned):
+            raise serializers.ValidationError('Enter a valid 10 to 15 digit phone number.')
+        return cleaned
 
 
 class QuickServiceRequestStaffUpdateSerializer(serializers.ModelSerializer):

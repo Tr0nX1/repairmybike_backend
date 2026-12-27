@@ -14,6 +14,7 @@ from .serializers import (
     RazorpayPaymentVerifySerializer
 )
 from bookings.models import Booking
+from staff.permissions import IsSuperuserOrManager
 
 
 class PaymentViewSet(viewsets.ViewSet):
@@ -22,7 +23,7 @@ class PaymentViewSet(viewsets.ViewSet):
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
-            return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.IsAuthenticated()]
 
     def _user_owns_booking(self, user, booking):

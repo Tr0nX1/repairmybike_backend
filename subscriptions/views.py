@@ -22,7 +22,7 @@ class PlanViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+        return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
 
 
     def perform_create(self, serializer):
@@ -100,32 +100,28 @@ class SubscriptionViewSet(viewsets.ModelViewSet):
     search_fields = ["contact_email", "contact_phone", "plan__name", "status"]
 
     def get_permissions(self):
-        if self.action in ['adjust_visits', 'cancel', 'update', 'partial_update', 'destroy']:
-            return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
-        return [permissions.AllowAny()]
+        if self.action in ['adjust_visits', 'cancel', 'update', 'partial_update', 'destroy', 'approve', 'reject']:
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
+        return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
         qs = super().get_queryset()
-        
-        # If user is authenticated, filter to show their subscriptions by default
-        # unless they explicitly filter by different user/phone/email
-        if self.request.user and self.request.user.is_authenticated:
-            # Check if user is admin/staff - admins can see all
-            if not (self.request.user.is_staff or self.request.user.is_superuser):
-                # Regular users: show their own subscriptions unless filtering by phone/email
-                has_phone_filter = self.request.query_params.get("phone")
-                has_email_filter = self.request.query_params.get("email")
-                has_user_filter = self.request.query_params.get("user_id")
-                
-                # Only restrict if no explicit filters are provided
-                if not (has_phone_filter or has_email_filter or has_user_filter):
-                    qs = qs.filter(user=self.request.user)
-        
-        # Apply additional filters
+        user = getattr(self.request, "user", None)
+        if not (user and user.is_authenticated):
+            return qs.none()
+
+        is_privileged = bool(user.is_superuser or getattr(user, "is_manager", False))
+        status_param = self.request.query_params.get("status")
+
+        if not is_privileged:
+            qs = qs.filter(user=user)
+            if status_param:
+                qs = qs.filter(status=status_param)
+            return qs
+
         email = self.request.query_params.get("email")
         user_id = self.request.query_params.get("user_id")
         phone = self.request.query_params.get("phone")
-        status_param = self.request.query_params.get("status")
         if email:
             qs = qs.filter(contact_email=email)
         if user_id:
@@ -138,21 +134,12 @@ class SubscriptionViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         """
-        Link subscription to authenticated user if available.
-        This prevents logout issues when authenticated users create subscriptions.
+        Bind newly created subscription to the authenticated user with pending status.
         """
-        # If user is authenticated, link them to the subscription
-        if self.request.user and self.request.user.is_authenticated:
-            serializer.save(user=self.request.user)
-            import logging
-            logger = logging.getLogger(__name__)
-            logger.info(f"Subscription created and linked to user: {self.request.user.id} ({self.request.user.email})")
-        else:
-            # For guest users, just save without user
-            serializer.save()
-            import logging
-            logger = logging.getLogger(__name__)
-            logger.info("Guest subscription created without user link")
+        serializer.save(user=self.request.user, status="pending")
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info(f"Subscription created and linked to user: {self.request.user.id}")
 
     def create(self, request, *args, **kwargs):
         """

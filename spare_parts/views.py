@@ -20,6 +20,7 @@ from .models import (
 )
 from authentication.permissions import IsGuestOrAuthenticated
 from authentication.models import GuestSession
+from staff.permissions import IsSuperuserOrManager
 from .serializers import (
     SparePartCategorySerializer,
     SparePartBrandSerializer,
@@ -72,7 +73,7 @@ class SparePartCategoryViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
-        return [permissions.IsAdminUser()]
+        return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
 
 
 class SparePartBrandViewSet(viewsets.ModelViewSet):
@@ -83,7 +84,7 @@ class SparePartBrandViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
-        return [permissions.IsAdminUser()]
+        return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
 
     def list(self, request, *args, **kwargs):
         category_id = request.query_params.get('category')
@@ -106,7 +107,7 @@ class SparePartViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve', 'compatibility']:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+        return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
 
     def list(self, request, *args, **kwargs):
         q = request.query_params.get('q')
@@ -196,7 +197,7 @@ class SparePartViewSet(viewsets.ModelViewSet):
                     metadata={'old_price': float(old_price), 'new_price': new_price}
                 )
 
-    @action(detail=True, methods=['post'], url_path='upload-image', permission_classes=[permissions.IsAdminUser])
+    @action(detail=True, methods=['post'], url_path='upload-image', permission_classes=[permissions.IsAuthenticated, IsSuperuserOrManager])
     def upload_image(self, request, pk=None):
         """Action: POST /api/spare-parts/parts/<id>/upload-image/"""
         part = self.get_object()
@@ -224,7 +225,7 @@ class SparePartViewSet(viewsets.ModelViewSet):
             'data': serializer.data
         }, status=status.HTTP_201_CREATED)
 
-    @action(detail=True, methods=['delete'], url_path='images/(?P<image_id>[^/.]+)', permission_classes=[permissions.IsAdminUser])
+    @action(detail=True, methods=['delete'], url_path='images/(?P<image_id>[^/.]+)', permission_classes=[permissions.IsAuthenticated, IsSuperuserOrManager])
     def delete_image(self, request, pk=None, image_id=None):
         """Action: DELETE /api/spare-parts/parts/<id>/images/<image_id>/"""
         part = self.get_object()
@@ -255,7 +256,7 @@ class SparePartViewSet(viewsets.ModelViewSet):
             'data': data
         })
 
-    @action(detail=False, methods=['post'], url_path='bulk-upload', permission_classes=[permissions.IsAdminUser])
+    @action(detail=False, methods=['post'], url_path='bulk-upload', permission_classes=[permissions.IsAuthenticated, IsSuperuserOrManager])
     def bulk_upload(self, request):
         """
         Bulk upload/upsert spare parts via CSV.
@@ -394,14 +395,26 @@ class CartViewSet(viewsets.ViewSet):
         except SparePart.DoesNotExist:
             return Response({'error': True, 'message': 'Spare part not found'}, status=status.HTTP_404_NOT_FOUND)
 
-        item, created = CartItem.objects.get_or_create(
-            cart=cart, spare_part=part,
-            defaults={'quantity': quantity, 'unit_price': part.sale_price}
-        )
-        if not created:
-            item.quantity += quantity
-            item.unit_price = part.sale_price
-            item.save()
+        existing_item = CartItem.objects.filter(cart=cart, spare_part=part).first()
+        requested_total = (existing_item.quantity if existing_item else 0) + quantity
+        if not part.in_stock or part.stock_qty <= 0 or requested_total > part.stock_qty:
+            return Response(
+                {
+                    'error': True,
+                    'message': f'Insufficient stock for {part.name} (available: {part.stock_qty})',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if existing_item is None:
+            CartItem.objects.create(
+                cart=cart, spare_part=part,
+                quantity=quantity, unit_price=part.sale_price
+            )
+        else:
+            existing_item.quantity = requested_total
+            existing_item.unit_price = part.sale_price
+            existing_item.save()
 
         cart_serializer = CartSerializer(cart, context={'request': request})
         return Response({'error': False, 'message': 'Item added to cart', 'data': cart_serializer.data}, status=status.HTTP_201_CREATED)
@@ -413,12 +426,26 @@ class CartViewSet(viewsets.ViewSet):
         quantity = request.data.get('quantity')
         if not (session_id and item_id and quantity):
             return Response({'error': True, 'message': 'session_id, item_id and quantity are required'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            qty = int(quantity)
+        except (TypeError, ValueError):
+            return Response({'error': True, 'message': 'quantity must be a valid integer'}, status=status.HTTP_400_BAD_REQUEST)
+        if qty < 1:
+            return Response({'error': True, 'message': 'quantity must be at least 1'}, status=status.HTTP_400_BAD_REQUEST)
         cart = self._get_or_create_cart(session_id)
         try:
-            item = cart.items.get(id=item_id)
+            item = cart.items.select_related('spare_part').get(id=item_id)
         except CartItem.DoesNotExist:
             return Response({'error': True, 'message': 'Cart item not found'}, status=status.HTTP_404_NOT_FOUND)
-        item.quantity = int(quantity)
+        if not item.spare_part.in_stock or qty > item.spare_part.stock_qty:
+            return Response(
+                {
+                    'error': True,
+                    'message': f'Insufficient stock for {item.spare_part.name} (available: {item.spare_part.stock_qty})',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        item.quantity = qty
         item.save()
         cart_serializer = CartSerializer(cart, context={'request': request})
         return Response({'error': False, 'message': 'Cart item updated', 'data': cart_serializer.data})

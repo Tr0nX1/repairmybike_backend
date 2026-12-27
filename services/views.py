@@ -11,6 +11,7 @@ from .serializers import (
 )
 from authentication.permissions import IsGuestOrAuthenticated
 from authentication.models import GuestSession
+from staff.permissions import IsSuperuserOrManager
 
 
 class ServiceCategoryViewSet(viewsets.ModelViewSet):
@@ -20,7 +21,7 @@ class ServiceCategoryViewSet(viewsets.ModelViewSet):
     
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.AllowAny()]
 
     def perform_create(self, serializer):
@@ -92,7 +93,7 @@ class ServiceViewSet(viewsets.ModelViewSet):
     
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.AllowAny()]
 
     def perform_create(self, serializer):
@@ -162,7 +163,7 @@ class ServicePricingViewSet(viewsets.ModelViewSet):
     
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAuthenticated(), IsSuperuserOrManager()]
         return [permissions.AllowAny()]
     
     @action(detail=False, methods=['get'], url_path='by-vehicle')

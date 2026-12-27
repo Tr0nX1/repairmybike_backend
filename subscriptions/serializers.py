@@ -109,7 +109,24 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at", "approved_by", "approved_at", "rejection_reason")
+        read_only_fields = (
+            "id",
+            "user",
+            "status",
+            "visits_consumed",
+            "start_date",
+            "end_date",
+            "next_billing_date",
+            "razorpay_subscription_id",
+            "created_at",
+            "updated_at",
+            "approved_by",
+            "approved_at",
+            "rejection_reason",
+        )
+        extra_kwargs = {
+            "contact_phone": {"validators": []},
+        }
 
     def validate(self, attrs):
         plan = attrs.get("plan") or getattr(self.instance, "plan", None)
@@ -121,9 +138,10 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         if not value:
             return value
         import re
-        if not re.match(r'^\+?1?\d{9,15}$', value):
+        cleaned = re.sub(r'[\s\-()]', '', value.strip())
+        if not re.fullmatch(r'\+?\d{10,15}', cleaned):
             raise serializers.ValidationError("Invalid phone number format")
-        return value
+        return cleaned
 
     def create(self, validated_data):
         subscription = Subscription(**validated_data)
